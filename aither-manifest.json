@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "1",
+  "name": "awcap",
+  "description": "Describe a capability once; call it the same way from CLI, Python, MCP and relay.",
+  "url": "https://aitherium.github.io/awcap/",
+  "repository": "https://github.com/Aitherium/awcap",
+  "kind": "tool",
+  "status": "public",
+  "adopt": "Describe one capability in one file and get the same name, arguments and JSON back from CLI, Python, MCP and relay.",
+  "pairs_with": [
+    "awdk",
+    "awnode",
+    "awrelay",
+    "awm",
+    "awflow",
+    "awgit"
+  ],
+  "includes": []
+}

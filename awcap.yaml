@@ -1,0 +1,80 @@
+# awcap describes itself. Every `live` capability names the tests that can
+# falsify it; tests/test_self_descriptor.py fails if a named check stops existing.
+awcap: 1
+brick: awcap
+capabilities:
+  - id: cap.check
+    summary: Validate one descriptor and print its surfaces and compiled schemas.
+    surfaces:
+      cli: {argv: [awcap, check, "{file}"]}
+      python: {module: awcap.descriptor, callable: check_file}
+    input: {file: str}
+    output: {valid: bool, exit: int, problems: "list[str]", capabilities: list}
+    effects: read
+    state: live
+    checks:
+      - tests/test_check.py::test_valid_descriptor_exits_0
+      - tests/test_check.py::test_live_without_checks_exits_1
+      - tests/test_check.py::test_unknown_effects_exits_1
+      - tests/test_check.py::test_unreadable_exits_2
+
+  - id: cap.check_all
+    summary: Validate every awcap.yaml under a directory; zero found is exit 2.
+    surfaces:
+      cli: {argv: [awcap, check, --all, "{dir}"]}
+      python: {module: awcap.descriptor, callable: find_descriptors}
+    input: {dir: str}
+    output: {valid: int, invalid: int, unreadable: int}
+    effects: read
+    state: live
+    checks:
+      - tests/test_check.py::test_all_empty_dir_exits_2
+      - tests/test_check.py::test_all_mixed_tree_exits_1
+
+  - id: cap.index
+    summary: Merge validated descriptors into one JSON index; refuse on any bad input.
+    surfaces:
+      cli: {argv: [awcap, index, --out, "{out}", "{files}"]}
+      python: {module: awcap.index, callable: build_index}
+    input: {out: str, files: "list[str]"}
+    output: {bricks: dict, capability_count: int}
+    effects: write
+    state: live
+    checks:
+      - tests/test_index.py::test_index_merges_valid_descriptors
+      - tests/test_index.py::test_index_refuses_invalid_input
+
+  - id: cap.scaffold
+    summary: Draft a descriptor for an installed brick, every capability planned.
+    surfaces:
+      cli: {argv: [awcap, scaffold, "{brick}", --out, "{out}"]}
+      python: {module: awcap.scaffold, callable: scaffold}
+    input: {brick: str, out: str}
+    output: {capabilities: int}
+    effects: write
+    state: live
+    checks:
+      - tests/test_scaffold.py::test_scaffold_fake_package_is_all_planned
+      - tests/test_scaffold.py::test_scaffold_not_installed_exits_2
+
+  - id: cap.self_test
+    summary: Prove every exit code still fires on throwaway files.
+    surfaces:
+      cli: {argv: [awcap, --self-test]}
+      python: {module: awcap._selftest, callable: run}
+    input: {}
+    output: {exit: int}
+    effects: read
+    state: live
+    checks:
+      - tests/test_cli.py::test_self_test_passes
+
+  - id: cap.doctor
+    summary: Report what is installed around awcap.
+    surfaces:
+      cli: {argv: [awcap, doctor]}
+    input: {}
+    output: {exit: int}
+    effects: read
+    state: planned
+    checks: []

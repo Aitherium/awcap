@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "awcap"
+version = "0.1.0"
+description = "Aither World capabilities: describe a capability once and reach it the same way from CLI, Python, MCP and relay."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+awcap = "awcap.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Aitherium/awcap"
+Repository = "https://github.com/Aitherium/awcap.git"
+
+[tool.setuptools]
+packages = ["awcap"]
+license-files = ["LICENSE"]
+
+[tool.setuptools.package-data]
+awcap = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
