@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Aither World capabilities: describe a capability once and reach it the same way from CLI, Python, MCP and relay."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "Apache-2.0" }
+license = { text = "LicenseRef-MITNC-1.0" }
 dependencies = [
     "PyYAML>=6.0",
 ]
