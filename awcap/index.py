@@ -7,6 +7,8 @@ whole index -- a partial index reads as complete to whoever consumes it.
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from pathlib import Path
 
 from awcap import __version__
@@ -49,6 +51,20 @@ def build_index(paths: list[str | Path]) -> tuple[dict | None, list[Result], lis
 
 
 def write_index(index: dict, out: str | Path) -> None:
-    """Write deterministically (sorted keys, trailing newline)."""
+    """Write deterministically and atomically (sorted keys, trailing newline)."""
+    target = Path(out)
+    target.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(index, indent=2, sort_keys=True) + "\n"
-    Path(out).write_text(text, encoding="utf-8")
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent)
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp_name, target)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
