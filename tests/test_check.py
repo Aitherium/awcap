@@ -122,3 +122,73 @@ def test_type_grammar():
     assert type_schema("str?")[1] is False
     assert type_schema("widget")[2] is not None
     assert type_schema("list[str?]")[2] is not None
+
+
+def test_bool_awcap_version_rejected(tmp_path):
+    text = VALID.replace("awcap: 1", "awcap: true")
+    res = check_file(write(tmp_path, "awcap.yaml", text))
+    assert res.exit_code == 1
+    assert any("awcap:" in p for p in res.problems)
+
+
+def test_whitespace_checks_argv_and_unmatched_braces_rejected(tmp_path):
+    bad_checks = VALID.replace("demo.echo.smoke", '"   "')
+    res1 = check_file(write(tmp_path, "c1.yaml", bad_checks))
+    assert res1.exit_code == 1
+    assert any(".checks:" in p for p in res1.problems)
+
+    bad_argv = VALID.replace('"{text}"', '"{text"')
+    res2 = check_file(write(tmp_path, "c2.yaml", bad_argv))
+    assert res2.exit_code == 1
+    assert any("unmatched brace" in p for p in res2.problems)
+
+
+def test_capability_to_mcp_tool_projection():
+    from awcap.descriptor import capability_to_mcp_tool
+
+    raw_cap = {
+        "id": "demo.echo",
+        "summary": "Echo text",
+        "input": {"text": "str", "times": "int?"},
+        "output": {"text": "str"},
+        "surfaces": {"mcp": {"tool": "demo_echo"}},
+        "effects": "read",
+        "state": "live",
+        "checks": ["tests/test_echo.py::test_echo"],
+    }
+    tool = capability_to_mcp_tool(raw_cap)
+    assert tool is not None
+    assert tool["name"] == "demo_echo"
+    assert tool["description"] == "Echo text"
+    assert tool["inputSchema"]["required"] == ["text"]
+    assert capability_to_mcp_tool({"id": "x", "surfaces": {"cli": {"argv": ["x"]}}}) is None
+
+
+def test_scaffold_word_boundary_and_optional_types():
+    import inspect
+    import typing
+
+    from awcap.scaffold import _type_of, parse_positionals
+
+    # Must not match 'run' inside 'runner'
+    help_text = "usage: tool runner run [-h] target\n"
+    assert parse_positionals(help_text, "run") == ["target"]
+
+    def fn(a: str | None = None, b: list[int] = [], c: typing.Optional[int] = None):  # noqa: B006, UP045
+        pass
+
+    sig = inspect.signature(fn)
+    assert _type_of(sig.parameters["a"], {}) == "str?"
+    assert _type_of(sig.parameters["b"], {}) == "list[int]?"
+    assert _type_of(sig.parameters["c"], {}) == "int?"
+    assert _type_of(sig.parameters["a"], {"a": "Optional[str]"}) == "str?"
+
+
+def test_write_index_creates_parents_atomically(tmp_path):
+    from awcap.index import write_index
+
+    out = tmp_path / "nested" / "dir" / "index.json"
+    write_index({"awcap_index": 1, "bricks": {}}, out)
+    assert out.is_file()
+    assert json.loads(out.read_text(encoding="utf-8"))["awcap_index"] == 1
+    assert not list(out.parent.glob("*.tmp"))

@@ -196,11 +196,14 @@ def _surfaces(where: str, value: Any, inputs: set[str], problems: list[str]) -> 
         if name == "cli" and "argv" in body:
             argv = body["argv"]
             if not isinstance(argv, list) or not argv or not all(
-                isinstance(a, str) and a for a in argv
+                isinstance(a, str) and a.strip() for a in argv
             ):
                 problems.append(f"{w}.argv: must be a non-empty list of strings")
                 continue
             for arg in argv:
+                stripped = _PLACEHOLDER.sub("", arg)
+                if "{" in stripped or "}" in stripped:
+                    problems.append(f"{w}.argv: unmatched brace in {arg!r}")
                 for ph in _PLACEHOLDER.findall(arg):
                     if ph not in inputs:
                         problems.append(
@@ -245,7 +248,7 @@ def _capability(i: int, cap: Any, seen: set[str], problems: list[str]) -> None:
     checks = cap.get("checks", [])
     if checks is None:
         checks = []
-    if not isinstance(checks, list) or not all(isinstance(c, str) and c for c in checks):
+    if not isinstance(checks, list) or not all(isinstance(c, str) and c.strip() for c in checks):
         problems.append(f"{where}.checks: must be a list of non-empty check ids")
         checks = []
     if state == "live" and not checks:
@@ -262,8 +265,9 @@ def validate(doc: Any) -> list[str]:
     problems: list[str] = []
     if not isinstance(doc, dict):
         return [f"descriptor must be a mapping, got {type(doc).__name__}"]
-    if doc.get("awcap") != FORMAT:
-        problems.append(f"awcap: must be {FORMAT}, got {doc.get('awcap')!r}")
+    awcap_ver = doc.get("awcap")
+    if isinstance(awcap_ver, bool) or awcap_ver != FORMAT:
+        problems.append(f"awcap: must be {FORMAT}, got {awcap_ver!r}")
     brick = doc.get("brick")
     if not isinstance(brick, str) or not _BRICK.match(brick):
         problems.append(f"brick: {brick!r} must match {_BRICK.pattern}")
@@ -275,6 +279,23 @@ def validate(doc: Any) -> list[str]:
     for i, cap in enumerate(caps):
         _capability(i, cap, seen, problems)
     return problems
+
+
+def capability_to_mcp_tool(cap: dict[str, Any]) -> dict[str, Any] | None:
+    """Project one compiled (or raw) capability with an mcp surface to an MCP tool dict."""
+    surfaces = cap.get("surfaces") or {}
+    mcp = surfaces.get("mcp")
+    if not isinstance(mcp, dict) or not isinstance(mcp.get("tool"), str) or not mcp["tool"].strip():
+        return None
+    schema = cap.get("input_schema")
+    if not isinstance(schema, dict):
+        compiled = compile_capability(cap)
+        schema = compiled["input_schema"]
+    return {
+        "name": mcp["tool"],
+        "description": str(cap.get("summary") or cap.get("id") or ""),
+        "inputSchema": schema,
+    }
 
 
 def check_file(path: str | Path) -> Result:

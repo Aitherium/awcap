@@ -81,7 +81,7 @@ def run_help(argv: list[str]) -> str | None:
         cp = subprocess.run(
             [*argv, "--help"], capture_output=True, text=True, encoding="utf-8",
             errors="replace", timeout=HELP_TIMEOUT_S, creationflags=_no_window(),
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL, check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -125,8 +125,8 @@ def parse_positionals(help_text: str, sub: str) -> list[str]:
             break
         usage.append(ln.strip())
     text = " ".join(usage)
-    idx = text.find(f" {sub}")
-    text = text[idx + len(sub) + 1:] if idx >= 0 else ""
+    m = re.search(rf"(?:^|\s){re.escape(sub)}(?:\s|$)", text)
+    text = text[m.end():] if m is not None else ""
     prev = None
     while prev != text:
         prev = text
@@ -143,27 +143,75 @@ def parse_positionals(help_text: str, sub: str) -> list[str]:
     return names
 
 
+def _unwrap_ann(ann: typing.Any) -> tuple[str, bool]:
+    """Return (awcap_type, allows_none) for a runtime or string annotation."""
+    import types
+
+    if ann is inspect.Parameter.empty or ann is typing.Any:
+        return "any", False
+    if isinstance(ann, str):
+        a = ann.replace(" ", "")
+        allows_none = False
+        for opt_prefix in ("Optional[", "typing.Optional["):
+            if a.startswith(opt_prefix) and a.endswith("]"):
+                allows_none = True
+                a = a[len(opt_prefix):-1]
+                break
+        else:
+            for union_prefix in ("Union[", "typing.Union["):
+                if a.startswith(union_prefix) and a.endswith("]"):
+                    parts = [p for p in a[len(union_prefix):-1].split(",") if p]
+                    if "None" in parts:
+                        allows_none = True
+                        parts = [p for p in parts if p != "None"]
+                    if len(parts) == 1:
+                        a = parts[0]
+                    break
+            else:
+                if "|" in a:
+                    parts = [p for p in a.split("|") if p]
+                    if "None" in parts:
+                        allows_none = True
+                        parts = [p for p in parts if p != "None"]
+                    if len(parts) == 1:
+                        a = parts[0]
+        if a in ("str", "int", "float", "bool", "list", "dict"):
+            return a, allows_none
+        if a.startswith("list[") and a.endswith("]"):
+            inner_t, _ = _unwrap_ann(a[5:-1])
+            return (f"list[{inner_t}]" if inner_t != "any" else "list"), allows_none
+        if a.startswith("dict["):
+            return "dict", allows_none
+        if a in ("Path", "pathlib.Path"):
+            return "str", allows_none
+        return "any", allows_none
+
+    origin = typing.get_origin(ann)
+    args = typing.get_args(ann)
+    union_types = (typing.Union, getattr(types, "UnionType", object()))
+    if origin in union_types:
+        non_none = [t for t in args if t is not type(None)]
+        allows_none = len(non_none) < len(args)
+        if len(non_none) == 1:
+            inner_t, inner_none = _unwrap_ann(non_none[0])
+            return inner_t, allows_none or inner_none
+        return "any", allows_none
+    if origin is list and len(args) == 1:
+        inner_t, _ = _unwrap_ann(args[0])
+        return (f"list[{inner_t}]" if inner_t != "any" else "list"), False
+    mapping = {str: "str", int: "int", float: "float", bool: "bool",
+               list: "list", dict: "dict", tuple: "list"}
+    if (origin or ann) in mapping:
+        return mapping[origin or ann], False
+    if getattr(ann, "__name__", "") in ("Path", "PurePath"):
+        return "str", False
+    return "any", False
+
+
 def _type_of(param: inspect.Parameter, hints: dict) -> str:
     ann = hints.get(param.name, param.annotation)
-    base = "any"
-    if ann is inspect.Parameter.empty:
-        base = "any"
-    elif isinstance(ann, str):
-        a = ann.replace(" ", "")
-        for t in ("str", "int", "float", "bool", "list", "dict"):
-            if a == t or a.startswith(f"{t}[") or a.startswith(f"{t}|"):
-                base = t
-                break
-        if a in ("Path", "pathlib.Path"):
-            base = "str"
-    else:
-        origin = typing.get_origin(ann) or ann
-        mapping = {str: "str", int: "int", float: "float", bool: "bool",
-                   list: "list", dict: "dict", tuple: "list"}
-        base = mapping.get(origin, "any")
-        if getattr(ann, "__name__", "") in ("Path", "PurePath"):
-            base = "str"
-    optional = param.default is not inspect.Parameter.empty
+    base, allows_none = _unwrap_ann(ann)
+    optional = param.default is not inspect.Parameter.empty or allows_none
     return f"{base}?" if optional else base
 
 
