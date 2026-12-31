@@ -6,6 +6,7 @@ whole index -- a partial index reads as complete to whoever consumes it.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import tempfile
@@ -63,8 +64,6 @@ def write_index(index: dict, out: str | Path) -> None:
             fh.write(text)
         os.replace(tmp_name, target)
     except BaseException:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp_name)
-        except OSError:
-            pass
         raise
